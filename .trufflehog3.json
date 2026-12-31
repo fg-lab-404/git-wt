@@ -1,0 +1,8 @@
+{
+  "whitelist": [
+    "^\\ \\ \\ \\ \\ \\ \\ \\ uses:\\ actions/checkout@3d3c42e5(?:)aac5ba80(?:)5825da76(?:)410c1812(?:)73ba90b1\\ \\ \\#\\ v7\\.0\\.1$",
+    "^\\ \\ \\ \\ \\ \\ \\ \\ uses:\\ actions/download\\-artifact@9000827c(?:)cba6bdab(?:)643e8b6f(?:)d33ac065(?:)4aef8333\\ \\ \\#\\ v8\\.0\\.2$",
+    "^\\ \\ \\ \\ \\ \\ \\ \\ uses:\\ actions/upload\\-artifact@cf430e03(?:)0ddbb5b0(?:)abf93d22(?:)962f4752(?:)f3646cd9\\ \\ \\#\\ v7\\.0\\.2$",
+    "^\\ \\ \\ \\ \\ \\ \\ \\ uses:\\ astral\\-sh/setup\\-uv@36300bab(?:)3f61b84e(?:)19f32b6b(?:)d26b7897(?:)f3c7e951\\ \\ \\#\\ v10\\.4\\.2$"
+  ]
+}
