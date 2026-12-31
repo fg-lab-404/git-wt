@@ -1,0 +1,13 @@
+# yamllint configuration
+# https://yamllint.readthedocs.io/
+# Passed to yamllint via `--config-file devtools/yamllint/yamllint.yaml`
+# in .pre-commit-config.yaml.
+extends: default
+
+rules:
+  # 120-char line limit to match the rest of the template's line-length policy.
+  line-length:
+    max: 120
+    level: warning
+  # Allow document-start "---" to be optional (some YAMLs don't use it).
+  document-start: disable

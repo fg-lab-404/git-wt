@@ -1,0 +1,121 @@
+[build-system]
+build-backend = "hatchling.build"
+requires = [ "hatch-vcs", "hatchling" ]
+
+[project]
+name = "git-wt"
+description = """\
+  A git worktree manager that handles local files and setup automatically, with optional code agent integration.\
+  """
+readme = "README.md"
+license = "LicenseRef-MITNC-1.1"
+license-files = [ "LICENSE" ]
+requires-python = ">=3.12"
+dynamic = [ "version" ]
+dependencies = [
+  "click>=8.1",
+]
+scripts.git-wt = "git_wt.cli:main"
+
+[dependency-groups]
+dev = [
+  "bashate",
+  "check-jsonschema",
+  "codespell",
+  "commitizen",
+  "mbake",
+  "mdformat",
+  "mdformat-footnote",
+  "mdformat-frontmatter",
+  "mdformat-gfm",
+  "mdformat-pyproject",
+  "mdformat-toc",
+  "pre-commit-hooks",
+  "prek>=0.4",
+  "pyproject-fmt",
+  "pytest",
+  "pytest-xdist",
+  "ruff",
+  "shfmt-py",
+  "sync-pre-commit-deps",
+  "tomli-w>=1",
+  "towncrier",
+  "trufflehog3",
+  "ty",
+  "yamlfix",
+  "yamllint",
+]
+
+[tool.hatch]
+version.source = "vcs"
+
+[tool.uv]
+# A non-default index is searched before the default one, which UV_DEFAULT_INDEX replaces.
+index = [ { name = "pypi", url = "https://pypi.org/simple" } ]
+# Rebuild the project when a new commit or tag changes its version.
+cache-keys = [ { file = "pyproject.toml" }, { git = { commit = true, tags = true } } ]
+
+[tool.ruff]
+# Enable every rule category. Tighten/relax case-by-case below.
+lint.select = [ "ALL" ]
+# Tests assert with pytest's `assert` statement.
+lint.per-file-ignores."tests/**" = [ "S101" ]
+
+[tool.codespell]
+# Also check filenames and dotfiles for typos.
+check-filenames = true
+check-hidden = true
+
+[tool.pyproject-fmt]
+# Don't auto-generate `Programming Language :: Python :: 3.x` classifiers from
+# `requires-python`. This template repo isn't a PyPI package; the classifiers
+# would be noise.
+generate_python_version_classifiers = false
+
+[tool.pytest]
+ini_options.testpaths = [ "tests" ]
+ini_options.addopts = "-n auto"
+
+[tool.commitizen]
+version_provider = "scm"
+# Breaking changes bump MINOR while this is set. Delete it to release 1.0.0, or when the version is already 1.0.0 or later.
+major_version_zero = true
+tag_format = "v$version"
+gpg_sign = true
+# A release starts from a clean working tree, and every news fragment is one paragraph.
+pre_bump_hooks = [
+  "! git status --porcelain | grep .",
+  """\
+  ! ls changes/*.md >/dev/null 2>&1 || awk 'FNR == 1 { text = gap = hit = 0 } /^[[:space:]]*$/ { gap = text; next } \
+  !hit && (gap || /^[[:space:]]*(```|~~~)/) { print FILENAME \": must be one paragraph\"; bad = hit = 1 } { text = 1 } \
+  END { exit bad }' changes/*.md\
+  """,
+  "uv run towncrier build --yes --version $CZ_PRE_NEW_VERSION",
+]
+legacy_tag_formats = [ "$version" ]
+
+[tool.towncrier]
+directory = "changes"
+filename = "CHANGELOG.md"
+template = "devtools/towncrier/changelog.md.j2"
+title_format = "## {version} ({project_date})"
+underlines = [ "", "", "" ]
+
+[tool.yamlfix]
+# Match the 120-char policy used by yamllint and mdformat.
+line_length = 120
+explicit_start = false
+section_whitelines = 1
+# Preserve hand-written quote and list styles so banners, globs, and short flow
+# sequences aren't rewritten just because yamlfix has an opinion.
+preserve_quotes = true
+sequence_style = "keep_style"
+
+[tool.mdformat]
+# Preserve author-chosen line wrapping; defer to writer judgment instead of
+# re-wrapping prose. Plugins (gfm/frontmatter/footnote/toc/pyproject) are
+# auto-discovered from installed dependencies; `mdformat-pyproject` is what
+# lets mdformat read this `[tool.mdformat]` table in the first place.
+wrap = "keep"
+number = true
+end_of_line = "lf"

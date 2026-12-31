@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+
+# Copyright (c) 2026 git-wt contributors
+# SPDX-License-Identifier: LicenseRef-MITNC-1.1
+# Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
+
+#
+# Set up auto-activation of this project's uv-managed virtualenv. Run from
+# `make env` (env-python), this script:
+#   1. Writes mise.toml at the repo root, but only if it isn't there yet.
+#   2. Trusts it (idempotently and quietly), so mise loads it without the
+#      "config is not trusted" warning.
+#   3. Reports what (if anything) you still need to install or activate.
+#
+# mise.toml is a generated artifact and is git-ignored (see .gitignore).
+set -euo pipefail
+
+install_url="https://mise.jdx.dev/getting-started.html#installing-mise-cli"
+activate_url="https://mise.jdx.dev/getting-started.html#activate-mise"
+
+if ! command -v mise >/dev/null 2>&1; then
+    printf '%s\n' \
+        "mise not installed — auto-venv is off until you:" \
+        "  install:  ${install_url}" \
+        "  activate: ${activate_url}"
+    exit 0
+fi
+
+# Write the config only when absent, so a committed or hand-customized mise.toml
+# is left untouched, while a gitignored one is regenerated on the next run. The
+# single setting sources the venv uv built; there is deliberately no [tools]
+# table, so mise manages nothing else.
+if [ ! -f mise.toml ]; then
+    # Write to a temp file and rename into place, so an interrupted or failed
+    # write can never leave a truncated mise.toml that the check above would then
+    # skip repairing on later runs.
+    tmp="$(mktemp ./mise.toml.XXXXXX)"
+    trap 'rm -f -- "$tmp"' EXIT
+    cat >"$tmp" <<'EOF'
+# Automatically activate this project's uv-managed virtualenv on directory entry.
+#
+# Requires the mise CLI plus `mise activate` in YOUR shell rc. That is a one-time,
+# global setup and is intentionally not the project's job — confirm it here:
+#   https://mise.jdx.dev/getting-started.html#activate-mise
+#
+# "source" activates an already-existing .venv (your `make env` / uv setup is what
+# creates it); the uv integration engages once a uv.lock file is present. There is
+# deliberately no [tools] table, so mise does not manage Python or any other tool —
+# it only sources the venv uv built.
+[settings]
+python.uv_venv_auto = "source"
+EOF
+    mv -- "$tmp" mise.toml
+    trap - EXIT
+fi
+
+# Trust our config — and only ours, never configs in parent directories.
+# `--quiet` makes this idempotent and silent (no "mise trusted" line), so it
+# stays quiet on repeat `make env` runs without us parsing mise's trust output.
+mise trust --quiet ./mise.toml
+
+if [ -z "${MISE_SHELL:-}" ]; then
+    printf '%s\n' \
+        "mise installed and repo trusted, but not activated in your shell." \
+        "Finish the one-time setup so .venv auto-activates on cd:" \
+        "  ${activate_url}"
+else
+    printf '%s\n' "mise active and repo trusted — .venv auto-activates on cd."
+fi

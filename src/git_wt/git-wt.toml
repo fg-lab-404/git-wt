@@ -1,0 +1,55 @@
+# Configuration for git-wt. To share conventions with the team, commit this file
+# to the repo as tooling/git-wt.toml.
+
+version = 1
+
+[naming]
+# {topic} is the name supplied to `git-wt add`, `git-wt remove` and `claude --worktree`,
+# or a task folder's name.
+# It is normalized to lowercase letters, digits, ".", and "-":
+# other characters become "-". Slashed names bypass the template.
+# `git-wt add --remote` takes a name as is when no remote has the template's
+# branch; pull requests go under pr/ and merge requests under mr/.
+# Variables: {topic}, {git_user_first_name}, {git_user_name}, {git_user_email_local}
+# Example: template = "feature/{topic}"
+template = "u/{git_user_first_name}/{topic}"
+
+
+[manifest]
+# Files copied from main/ into a new worktree at creation, and synced by
+# `git-wt update-locals`. Paths are relative to main/. Globs supported;
+# `dir/` or `dir/**` copies a directory recursively. Files tracked in main/ or
+# in the worktree are skipped; this list is for local-only state.
+# Example: copy = [".env", "config/*.local"]
+copy = []
+
+# Patterns removed from the copy set even if they matched above.
+# Example: exclude = ["config/secrets.local"]
+exclude = []
+
+
+[hooks]
+# Shell commands run after a worktree is created and manifest files copied.
+# Useful for setting up environment, installing dependencies.
+# Run sequentially via `bash -c`, cwd = the new worktree.
+# A failing command rolls back `git-wt add`; in `git-wt hook worktree-setup`
+# it exits 1 and the agent's worktree stays.
+# Example: post_create = ["uv sync"]
+post_create = []
+
+# Run before a worktree is removed. A failing command does not block removal.
+# Use `|| true` to suppress non-critical errors.
+# Example: pre_remove = ["docker compose down || true"]
+pre_remove = []
+
+# Run after `git-wt update-locals` writes files into a worktree.
+# Example: post_update_locals = ["direnv allow"]
+post_update_locals = []
+
+
+[provider]
+# Repository hosting provider for pull/merge request lookups and checkouts.
+# Values: "auto" (detect from remotes), "github", "gitlab", or "none" (disable).
+# Set explicitly for self-hosted instances whose hostname does not name the provider.
+# Example: type = "gitlab"
+type = "auto"

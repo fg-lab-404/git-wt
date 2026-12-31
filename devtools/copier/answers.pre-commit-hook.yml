@@ -1,0 +1,6 @@
+# Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
+_src_path: git@github.com:fg-lab-404/copier-template-pre-commit-hook.git
+copyright_holder: git-wt contributors
+license_identifier: LicenseRef-MITNC-1.1
+project_name: git-wt
+python_version: '3.12'
