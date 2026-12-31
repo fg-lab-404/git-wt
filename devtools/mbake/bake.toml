@@ -1,0 +1,19 @@
+# mbake (a.k.a. bake) formatter configuration
+# https://github.com/EbodShojaei/bake
+# Passed to mbake via `--config devtools/mbake/bake.toml` in the pre-commit hook.
+#
+# All formatter rules are enabled. mbake will strip trailing newlines as part
+# of normalization — that is intentional, and `end-of-file-fixer` is configured
+# (in `.pre-commit-config.yaml`) to skip Makefiles so the two hooks don't fight.
+
+[formatter]
+align_across_comments = true
+align_variable_assignments = true
+auto_insert_phony_declarations = true
+fix_missing_recipe_tabs = true
+group_phony_declarations = true
+normalize_line_continuations = true
+phony_at_top = true
+remove_trailing_whitespace = true
+space_after_colon = true
+space_around_assignment = true

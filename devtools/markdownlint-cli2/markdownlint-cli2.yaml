@@ -1,0 +1,48 @@
+# markdownlint-cli2 configuration
+# https://github.com/DavidAnson/markdownlint-cli2
+# https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md
+#
+# This file enables every markdownlint rule (MD001-MD059) at its strictest
+# setting. Individual rule overrides below tighten knobs that `default: true`
+# leaves at their lenient defaults.
+config:
+  # Enable every rule by default.
+  default: true
+
+  # MD013 line-length: effectively disabled. Modern viewers soft-wrap.
+  MD013:
+    line_length: 999999
+
+  # MD024 no-duplicate-heading: reject any duplicate heading text in the file,
+  # not just sibling duplicates.
+  MD024:
+    siblings_only: false
+
+  # MD025 single-h1: don't exempt h1 in front matter.
+  MD025:
+    front_matter_title: ""
+
+  # MD033 no-inline-html: disallow inline HTML entirely.
+  MD033:
+    allowed_elements: []
+
+  # MD041 first-line-heading: require h1 as first line; no front-matter exemption.
+  MD041:
+    front_matter_title: ""
+
+globs:
+  - "**/*.md"
+
+ignores:
+  - "node_modules/**"
+  - ".venv*/**"
+  - ".git/**"
+
+# Towncrier news fragments in changes/ are single-paragraph snippets that
+# towncrier assembles into CHANGELOG.md, so they have no h1 of their own.
+overrides:
+  - filter:
+      - "changes/*.md"
+    combine: merge
+    config:
+      MD041: false

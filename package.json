@@ -1,0 +1,13 @@
+{
+  "name": "git-wt",
+  "version": "0.1.0",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE",
+  "devDependencies": {
+    "@taplo/cli": "^0.7.0",
+    "markdownlint-cli2": "^0.24.1"
+  },
+  "overrides": {
+    "katex": ">=0.18.2"
+  }
+}

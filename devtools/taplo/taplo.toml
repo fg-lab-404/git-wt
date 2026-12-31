@@ -1,0 +1,13 @@
+# taplo configuration
+# https://taplo.tamasfe.dev/
+# Passed to taplo via `--config devtools/taplo/taplo.toml` in .pre-commit-config.yaml.
+
+include = ["**/*.toml"]
+
+[formatting]
+align_entries = false
+indent_string = "  "
+# Sort keys alphabetically by default. pyproject.toml is excluded at the
+# hook level and reformatted by pyproject-fmt instead, which uses a
+# logical-then-alphabetical order tailored to PEP 621 / [project] schema.
+reorder_keys = true
