@@ -191,7 +191,7 @@ repos:
       - id: trufflehog
         name: "Scanning Secrets (trufflehog)"
         language: system
-        entry: uv run trufflehog3 --no-history
+        entry: uv run trufflehog3 --no-history --config .trufflehog3.json
         types: [text]
 
       - id: banner-licensing

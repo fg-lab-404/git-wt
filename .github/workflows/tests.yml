@@ -13,19 +13,378 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  tests:
+  versions:
+    name: Python versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      python: ${{ steps.discover.outputs.python }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Discover supported Python versions
+        id: discover
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I scripts/ci/ci_report.py discover \
+            --makefile Makefile \
+            --pyproject pyproject.toml \
+            --github-output "$GITHUB_OUTPUT"
+  pytest_linux:
+    name: pytest (ubuntu-latest, Python ${{ matrix.python }})
+    needs: versions
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v6.0.3
+    strategy: &pytest_strategy
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(needs.versions.outputs.python) }}
+    env:
+      PLATFORM: ubuntu-latest
+      PYTHON_VERSION: ${{ matrix.python }}
+    steps: &pytest_steps
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
-          version: "0.11.7"
+          version: "latest"
           enable-cache: false
-      - name: Install Python
-        run: uv python install 3.12
-      - name: Run tests
-        run: uv run --locked --python 3.12 pytest -n 2
+      - name: Install Python and sync dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv python install "$PYTHON_VERSION"
+          uv sync --locked --managed-python --python "$PYTHON_VERSION"
+          test -x .venv/bin/git-wt
+          .venv/bin/python -I scripts/ci/ci_report.py check-python --requested-python "$PYTHON_VERSION"
+          uv --version
+          git --version
+          git rev-parse --show-object-format
+          .venv/bin/python -VV
+          bash --version
+          if command -v zsh >/dev/null; then zsh --version; fi
+      - name: Run pytest
+        id: pytest
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv run --no-sync --managed-python --python "$PYTHON_VERSION" python -m pytest \
+            -ra --tb=short --durations=10 \
+            --junitxml="$RUNNER_TEMP/pytest-results.xml"
+      - name: Summarize this test run
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.pytest.outcome }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$OUTCOME" > "$RUNNER_TEMP/pytest-status.txt"
+          printf '%s %s %s\n' "$PLATFORM" "$PYTHON_VERSION" "$RUN_ATTEMPT" > "$RUNNER_TEMP/pytest-meta.txt"
+          if [[ "$OUTCOME" == skipped ]]; then
+            echo "Setup failed before pytest could start." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          .venv/bin/python -I scripts/ci/ci_report.py record \
+            --platform "$PLATFORM" --requested-python "$PYTHON_VERSION" \
+            --junit-xml "$RUNNER_TEMP/pytest-results.xml" \
+            --output "$RUNNER_TEMP/pytest-row.txt" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Upload counts and outcome
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: pytest-${{ github.run_id }}-${{ env.PLATFORM }}-py${{ matrix.python }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/pytest-status.txt
+            ${{ runner.temp }}/pytest-meta.txt
+            ${{ runner.temp }}/pytest-row.txt
+          retention-days: 7
+          if-no-files-found: error
+  pytest_macos:
+    name: pytest (macos-latest, Python ${{ matrix.python }})
+    needs: versions
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy: *pytest_strategy
+    env:
+      PLATFORM: macos-latest
+      PYTHON_VERSION: ${{ matrix.python }}
+    steps: *pytest_steps
+  python_suite:
+    name: Python suite
+    needs: [versions, pytest_linux]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - name: Download Linux results
+        id: download
+        if: ${{ needs.versions.result == 'success' && needs.pytest_linux.result != 'skipped' }}
+        timeout-minutes: 2
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: pytest-${{ github.run_id }}-ubuntu-latest-*
+          path: ${{ runner.temp }}/reports
+          merge-multiple: false
+      - name: Summarize required Linux suite
+        id: summary
+        if: ${{ success() && needs.versions.result == 'success' }}
+        shell: python3 -I {0}
+        env:
+          MODE: linux
+          VERSIONS: ${{ needs.versions.outputs.python }}
+          LINUX_RESULT: ${{ needs.pytest_linux.result }}
+        run: &aggregate_report |
+          import json, os, re, stat
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"]) / "reports"
+          versions = json.loads(os.environ["VERSIONS"])
+          run, attempt = os.environ["GITHUB_RUN_ID"], int(os.environ["GITHUB_RUN_ATTEMPT"])
+          mode = os.environ["MODE"]
+          if mode == "linux":
+              platforms = (("ubuntu-latest", "Ubuntu (required)", "LINUX_RESULT"),)
+          elif mode == "all":
+              platforms = (
+                  ("ubuntu-latest", "Ubuntu (required)", "LINUX_RESULT"),
+                  ("macos-latest", "macOS (non-required)", "MACOS_RESULT"),
+              )
+          else:
+              raise SystemExit("Invalid report mode")
+          if not isinstance(versions, list) or not 1 <= len(versions) <= 12:
+              raise SystemExit("Invalid Python matrix")
+          for minor in versions:
+              if not isinstance(minor, str) or not re.fullmatch(r"[1-9][0-9]*\.(?:0|[1-9][0-9]*)", minor):
+                  raise SystemExit("Invalid Python minor")
+          if len(set(versions)) != len(versions):
+              raise SystemExit("Invalid Python matrix")
+          dir_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_DIRECTORY", 0)
+          file_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+          def read(dir_fd, name):
+              try:
+                  fd = os.open(name, file_flags, dir_fd=dir_fd)
+              except OSError:
+                  return ""
+              try:
+                  st = os.fstat(fd)
+                  if not stat.S_ISREG(st.st_mode) or st.st_size > 128:
+                      return ""
+                  with os.fdopen(fd, "rb", closefd=False) as handle:
+                      data = handle.read(129)
+              except OSError:
+                  return ""
+              finally:
+                  os.close(fd)
+              return "" if len(data) > 128 else data.decode("ascii", errors="replace").strip()
+          def open_latest(platform, minor):
+              # A partial rerun keeps earlier results for unchanged siblings.
+              prefix = f"pytest-{run}-{platform}-py{minor}-"
+              for i in range(attempt, 0, -1):
+                  try:
+                      return i, os.open(root / f"{prefix}{i}", dir_flags)
+                  except FileNotFoundError:
+                      continue
+                  except OSError:
+                      return i, None
+              # download-artifact extracts a lone matching artifact directly into root.
+              try:
+                  root_fd = os.open(root, dir_flags)
+              except OSError:
+                  return 0, None
+              parts = read(root_fd, "pytest-meta.txt").split()
+              if (
+                  len(parts) == 3
+                  and parts[0] == platform
+                  and parts[1] == minor
+                  and re.fullmatch(r"[1-9][0-9]*", parts[2])
+                  and int(parts[2]) <= attempt
+              ):
+                  return int(parts[2]), root_fd
+              os.close(root_fd)
+              return 0, None
+          def evaluate_report(dir_fd, minor):
+              result = read(dir_fd, "pytest-status.txt")
+              row = read(dir_fd, "pytest-row.txt")
+              status = {
+                  "skipped": "Setup failed",
+                  "failure": "Failed (no report)",
+                  "cancelled": "Cancelled",
+              }.get(result, "Invalid report")
+              if not re.fullmatch(re.escape(minor) + r"\.[0-9]+( [0-9]+){5}\.[0-9]", row):
+                  return status, minor, "— | — | — | — | —"
+              actual, ok, failures, errors, skipped, seconds = row.split()
+              counts = " | ".join([ok, failures, errors, skipped, seconds + " s"])
+              if result == "success" and int(ok) > 0 and int(failures) == int(errors) == 0:
+                  status = "✅ Passed"
+              elif result == "success":
+                  status = "Failed" if int(failures) or int(errors) else "No passes"
+              elif result == "failure":
+                  status = "Failed"
+              return status, actual, counts
+          rows = []
+          passed_by_platform = {}
+          results_by_platform = {}
+          for platform, label, env_key in platforms:
+              raw_result = os.environ[env_key]
+              job_result = raw_result if raw_result in {"success", "failure", "cancelled", "skipped"} else "unknown"
+              results_by_platform[platform] = job_result
+              platform_passed = 0
+              for minor in versions:
+                  n, dir_fd = open_latest(platform, minor)
+                  if not n:
+                      status, actual, counts = "Missing report", minor, "— | — | — | — | —"
+                  elif dir_fd is None:
+                      status, actual, counts = "Invalid report", minor, "— | — | — | — | —"
+                  else:
+                      try:
+                          status, actual, counts = evaluate_report(dir_fd, minor)
+                      finally:
+                          os.close(dir_fd)
+                  if status == "✅ Passed":
+                      platform_passed += 1
+                  else:
+                      print(f"::error::pytest ({platform}, Python {minor}) — {status}")
+                  rows.append(f"| {label} | {actual} | {status} | {counts} | {n or '—'} |")
+              passed_by_platform[platform] = platform_passed
+              if platform_passed == len(versions) and job_result != "success":
+                  print(
+                      f"::error::pytest ({platform}) matrix ended with {job_result}; "
+                      "all downloaded reports passed (check earlier attempt numbers and job logs)"
+                  )
+          linux_ok = (
+              passed_by_platform["ubuntu-latest"] == len(versions)
+              and results_by_platform["ubuntu-latest"] == "success"
+          )
+          passed = sum(passed_by_platform.values())
+          if mode == "linux":
+              green = linux_ok
+              verdict = "All Linux runs passed" if green else "Action needed"
+              heading = f"## Python suite · {verdict} · {passed}/{len(rows)} passing Linux reports"
+              scope_note = (
+                  "Required Linux check only; macOS jobs run independently as non-required checks "
+                  "(see **Cross-platform summary** once macOS finishes). "
+                  "Among these test checks, only **Python suite** (Ubuntu) is required to merge."
+              )
+              failure_note = (
+                  f"**Required Linux suite incomplete or failed (matrix={results_by_platform['ubuntu-latest']}).** "
+                  "Check job logs and attempt numbers."
+              )
+          else:
+              macos_ok = (
+                  passed_by_platform["macos-latest"] == len(versions)
+                  and results_by_platform["macos-latest"] == "success"
+              )
+              green = linux_ok and macos_ok
+              if green:
+                  verdict = "All runs passed"
+              elif linux_ok:
+                  verdict = "Linux passed, macOS action needed"
+              else:
+                  verdict = "Action needed"
+              heading = f"## Cross-platform summary · {verdict} · {passed}/{len(rows)} passing reports"
+              scope_note = (
+                  f"Ubuntu (required): {passed_by_platform['ubuntu-latest']}/{len(versions)} "
+                  f"(matrix={results_by_platform['ubuntu-latest']}) · "
+                  f"macOS (non-required): {passed_by_platform['macos-latest']}/{len(versions)} "
+                  f"(matrix={results_by_platform['macos-latest']}). "
+                  "Among these test checks, only **Python suite** (Ubuntu) is required to merge."
+              )
+              failure_note = (
+                  "**One or more platform runs failed or are incomplete.** "
+                  "Check job logs and attempt numbers."
+              )
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              print(f"{heading}\n", file=summary)
+              print(f"{scope_note}\n", file=summary)
+              if not green:
+                  print(f"{failure_note}\n", file=summary)
+              print("| OS | Python | Result | Passed | Failed | Errors | Skipped | Time | Attempt |", file=summary)
+              print("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |", file=summary)
+              print(*rows, sep="\n", file=summary)
+              print(
+                  "\n_JUnit counts: Passed counts clean test cases (includes non-strict xpass, "
+                  "excludes teardown errors or skips); Skipped includes xfail; "
+                  "Failed includes strict xpass; Errors includes collection, setup, and teardown errors._",
+                  file=summary,
+              )
+          if not green:
+              raise SystemExit("One or more test runs failed or have incomplete reports")
+      - name: Require successful discovery, Linux tests and reporting
+        if: ${{ always() }}
+        shell: bash
+        env:
+          VERSIONS: ${{ needs.versions.result }}
+          LINUX: ${{ needs.pytest_linux.result }}
+          DOWNLOAD: ${{ steps.download.outcome }}
+          SUMMARY: ${{ steps.summary.outcome }}
+        run: |-
+          set -euo pipefail
+          echo "Discovery=$VERSIONS  Linux=$LINUX  Download=$DOWNLOAD  Report=$SUMMARY"
+          if [[ "$VERSIONS/$LINUX/$DOWNLOAD/$SUMMARY" != success/success/success/success ]]; then
+            if [[ "$SUMMARY" == skipped || "$SUMMARY" == cancelled || ! -s "$GITHUB_STEP_SUMMARY" ]]; then
+              msg="Discovery=$VERSIONS, Linux=$LINUX, Download=$DOWNLOAD, Report=$SUMMARY"
+              echo "::error::Python suite incomplete ($msg)"
+              printf '## Python suite · Action needed\n\n%s\n' \
+                "Discovery=$VERSIONS · Linux=$LINUX · Download=$DOWNLOAD · Report=$SUMMARY" \
+                >> "$GITHUB_STEP_SUMMARY"
+            fi
+            exit 1
+          fi
+  platform_summary:
+    name: Cross-platform summary
+    needs: [versions, pytest_linux, pytest_macos]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - name: Download matrix results
+        id: download
+        if: >-
+          ${{ needs.versions.result == 'success'
+          && (needs.pytest_linux.result != 'skipped' || needs.pytest_macos.result != 'skipped') }}
+        timeout-minutes: 2
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: pytest-${{ github.run_id }}-*
+          path: ${{ runner.temp }}/reports
+          merge-multiple: false
+      - name: Compare platforms and Python versions
+        id: summary
+        if: ${{ success() && needs.versions.result == 'success' }}
+        shell: python3 -I {0}
+        env:
+          MODE: all
+          VERSIONS: ${{ needs.versions.outputs.python }}
+          LINUX_RESULT: ${{ needs.pytest_linux.result }}
+          MACOS_RESULT: ${{ needs.pytest_macos.result }}
+        run: *aggregate_report
+      - name: Report combined cross-platform status
+        if: ${{ always() }}
+        shell: bash
+        env:
+          VERSIONS: ${{ needs.versions.result }}
+          LINUX: ${{ needs.pytest_linux.result }}
+          MACOS: ${{ needs.pytest_macos.result }}
+          DOWNLOAD: ${{ steps.download.outcome }}
+          SUMMARY: ${{ steps.summary.outcome }}
+        run: |-
+          set -euo pipefail
+          echo "Discovery=$VERSIONS  Linux=$LINUX  macOS=$MACOS  Download=$DOWNLOAD  Report=$SUMMARY"
+          if [[ "$VERSIONS/$LINUX/$MACOS/$DOWNLOAD/$SUMMARY" != success/success/success/success/success ]]; then
+            if [[ "$SUMMARY" == skipped || "$SUMMARY" == cancelled || ! -s "$GITHUB_STEP_SUMMARY" ]]; then
+              msg="Discovery=$VERSIONS, Linux=$LINUX, macOS=$MACOS, Download=$DOWNLOAD, Report=$SUMMARY"
+              echo "::error::Cross-platform summary incomplete ($msg)"
+              printf '## Cross-platform summary · Action needed\n\n%s\n' \
+                "Discovery=$VERSIONS · Linux=$LINUX · macOS=$MACOS · Download=$DOWNLOAD · Report=$SUMMARY" \
+                >> "$GITHUB_STEP_SUMMARY"
+            fi
+            exit 1
+          fi
