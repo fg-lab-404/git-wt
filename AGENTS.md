@@ -8,10 +8,18 @@ Read the applicable rule file(s) before acting (paths are relative to the reposi
 
 - [rules/llm-first-principles.md](rules/llm-first-principles.md) — read before planning, designing, or implementing changes (think before coding, simplicity first, surgical changes, goal-driven execution)
 - [rules/version-management.md](rules/version-management.md) — read before versioning, writing changelog news fragments, or cutting a release
+- [rules/function-naming-rules.md](rules/function-naming-rules.md) — read before defining or renaming functions, methods, nested helpers, or callbacks
 - [rules/docstring-rules.md](rules/docstring-rules.md) — read before writing or editing docstrings or doc comments
-- [rules/comment-rules.md](rules/comment-rules.md) — read before writing or editing code comments, or before explaining code in this repository
+- [rules/comment-rules.md](rules/comment-rules.md) — read before writing or editing code or comments (decision-block signposts, rationale comments), or before explaining code in this repository
 - [rules/md-rules.md](rules/md-rules.md) — read before writing or editing Markdown (never hard-wrap; one line per paragraph)
 - [rules/pre-commit-hook.md](rules/pre-commit-hook.md) — read before editing `.pre-commit-config.yaml`, fixing a failing hook, changing a lint or format rule, or running `uv add`, `uv remove`, `uv lock`, or `make env`
+
+## AGENTS.md and CLAUDE.md
+
+`AGENTS.md` is the single source of truth for coding-agent instructions and rule links in this repository. `CLAUDE.md` is a pure `@AGENTS.md` importer containing only `# CLAUDE.md` and `@AGENTS.md`.
+
+- Place all project instructions, prompts, and rule links in `AGENTS.md`.
+- When other instructions, prompts, or `@` imports appear in `CLAUDE.md` (including during Copier template applies, updates, or conflict resolution), move them into `AGENTS.md`, add a link under `## Rules` for each imported rule file with a brief read-before summary based on that file's contents, and leave `CLAUDE.md` containing only `# CLAUDE.md` and `@AGENTS.md`.
 
 ## Documentation: state the decision, not the alternatives
 

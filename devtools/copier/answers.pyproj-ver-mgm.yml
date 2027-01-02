@@ -1,4 +1,5 @@
 # Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
+_commit: v1.0.0
 _src_path: git@github.com:fg-lab-404/copier-template-pyproj-ver-mgm.git
 project_name: git-wt
 python_version: '3.12'

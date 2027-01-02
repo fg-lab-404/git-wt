@@ -258,6 +258,30 @@ repos:
         entry: uv run check-jsonschema --builtin-schema vendor.renovate
         files: '^(renovate\.json5?|\.github/renovate\.json5?|\.renovaterc(\.json5?)?)$'
 
+      - id: banner-github-actions
+        name: "================= GitHub Actions ================="
+        language: system
+        entry: "true"
+        always_run: true
+        pass_filenames: false
+
+      - id: actionlint
+        name: "Linting GitHub Workflows (actionlint)"
+        language: golang
+        entry: actionlint
+        additional_dependencies:
+          - github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+        files: '^\.github/workflows/[^/]+\.(yml|yaml)$'
+        types: [yaml]
+
+      - id: zizmor
+        name: "Auditing CI/CD Configs (zizmor)"
+        language: system
+        entry: uv run zizmor --no-progress
+        files: '(^|/)(\.github/(workflows/[^/]+|dependabot)\.ya?ml|action\.ya?ml|\.pre-commit-(config|hooks)\.yaml)$'
+        types: [yaml]
+        require_serial: true
+
       - id: banner-json
         name: "====================== JSON ======================"
         language: system
